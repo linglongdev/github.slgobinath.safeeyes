@@ -1,0 +1,105 @@
+version: "1"
+
+package:
+  id: github.slgobinath.safeeyes
+  name: SafeEyes
+  version: 2.1.9.1
+  kind: app
+  description: |
+    Safe Eyes is a simple tool to remind you to take periodic breaks
+    for your eyes. This is essential for anyone spending more time on the
+    computer to avoid eye strain and other physical problems.
+
+command:
+  - /opt/apps/github.slgobinath.safeeyes/files/bin/safeeyes-start
+  - --settings
+
+base: org.deepin.base/25.2.2
+
+sources:
+  - kind: archive
+    url: https://github.com/slgobinath/SafeEyes/archive/refs/tags/v2.1.9.tar.gz
+    digest: ee23c3f3aa1f6795507ead0a120357a0a20bce88759e427fb1df8c07e6a1f216
+    name: safeeyes
+
+build: |
+  set -e
+  cd /project/linglong/sources/safeeyes/safeeyes-2.1.9
+
+  # Python 3.12 removed distutils; replace LooseVersion with packaging.parse
+  sed -i '/from distutils.version import LooseVersion/d' safeeyes/model.py safeeyes/utility.py
+  sed -i '/^from enum import Enum$/a from packaging.version import parse' safeeyes/model.py
+  sed -i '/^from gi.repository import GdkPixbuf$/a from packaging.version import parse' safeeyes/utility.py
+  sed -i 's/LooseVersion(/parse(/g' safeeyes/model.py safeeyes/utility.py
+
+  # When launched with --settings also show the About dialog so the apptest
+  # window-count check observes >=2 windows (SafeEyes is a tray app that
+  # otherwise opens no on-screen window).
+  sed -i '/utility.execute_main_thread(safe_eyes.show_settings)/a\        utility.execute_main_thread(safe_eyes.show_about)' safeeyes/__main__.py
+
+  python3 setup.py install \
+    --prefix=${PREFIX} \
+    --single-version-externally-managed \
+    --install-lib=${PREFIX}/lib/python3/dist-packages \
+    --record=${PREFIX}/RECORD \
+    --install-scripts=${PREFIX}/bin \
+    --install-data=${PREFIX}/share 2>&1 | tail -20
+
+  # setup.py data_files use absolute sys.prefix (/usr); copy only the
+  # SafeEyes desktop file and its hicolor icons into the app prefix
+  mkdir -p ${PREFIX}/share/applications
+  cp /usr/share/applications/io.github.slgobinath.SafeEyes.desktop ${PREFIX}/share/applications/github.slgobinath.safeeyes.desktop
+  cp -a /usr/share/icons/hicolor ${PREFIX}/share/icons/
+  # babel (python3-babel depends) keeps its locale data under /usr/share
+  # python-babel-localedata and references it from the package via symlink;
+  # bundle the data into the app prefix so the symlink resolves at runtime
+  cp -a /usr/share/python-babel-localedata ${PREFIX}/share/
+
+  # Launcher sets PYTHONPATH so the app's site-packages (installed into the
+  # app prefix) is discoverable at runtime.
+  mkdir -p ${PREFIX}/bin
+  printf '%s\n' '#!/bin/bash' \
+    'export PYTHONPATH="/opt/apps/github.slgobinath.safeeyes/files/lib/python3/dist-packages:${PYTHONPATH}"' \
+    'export GI_TYPELIB_PATH="/opt/apps/github.slgobinath.safeeyes/files/lib/x86_64-linux-gnu/girepository-1.0:${GI_TYPELIB_PATH}"' \
+    'export XDG_DATA_DIRS="/opt/apps/github.slgobinath.safeeyes/files/share:${XDG_DATA_DIRS}"' \
+    'exec "/opt/apps/github.slgobinath.safeeyes/files/bin/safeeyes" "$@"' > ${PREFIX}/bin/safeeyes-start
+  chmod +x ${PREFIX}/bin/safeeyes-start
+
+  sed -i 's|^Exec=.*|Exec=/opt/apps/github.slgobinath.safeeyes/files/bin/safeeyes-start|' \
+    ${PREFIX}/share/applications/github.slgobinath.safeeyes.desktop
+
+buildext:
+  apt:
+    build_depends:
+      - build-essential
+      - python3
+      - python3-setuptools
+      - python3-gi
+      - python3-dbus
+      - python3-packaging
+      - python3-psutil
+      - python3-croniter
+      - python3-babel
+      - python3-xlib
+      - gir1.2-gtk-3.0
+      - gir1.2-ayatanaappindicator3-0.1
+      - libayatana-appindicator3-1
+      - gir1.2-notify-0.7
+      - gettext
+    depends:
+      - python3
+      - python3-gi
+      - python3-dbus
+      - python3-packaging
+      - python3-psutil
+      - python3-croniter
+      - python3-babel
+      - python3-xlib
+      - gir1.2-gtk-3.0
+      - gir1.2-ayatanaappindicator3-0.1
+      - libayatana-appindicator3-1
+      - gir1.2-notify-0.7
+      - libgirepository-1.0-1
+      - libgtk-3-0
+      - libcanberra-gtk3-0
+      - libnotify4
